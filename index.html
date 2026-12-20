@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Навигационный калькулятор пилота</title>
+<meta name="claude:search" content="Навигационный калькулятор для пилотов в виде мини-приложения Telegram: ветровой треугольник (угол сноса, курс, путевая скорость), время и топливо, боковой и встречный ветер на ВПП, расчёт снижения. Компактный мобильный интерфейс с вкладками, подстраивается под тему Telegram. Аналог навигационной линейки НЛ-10 или E6B.">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#16181d;--hint:#7a8290;--accent:#2a7de1;--accent-t:#fff;--line:#e3e6ea;--ok:#1d9a5b;--warn:#d2342a;--r:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1319;--card:#18202a;--text:#eef1f5;--hint:#8794a6;--accent:#4a9bf5;--accent-t:#fff;--line:#27313e;--ok:#41c283;--warn:#ff6b5e}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{max-width:460px;margin:0 auto;padding:12px 12px 32px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 2px 12px}
+header h1{font-size:19px;margin:0;font-weight:700;letter-spacing:-.01em}
+header small{color:var(--hint);font-size:12px}
+.pill{font-size:11px;color:var(--hint);border:1px solid var(--line);border-radius:99px;padding:3px 9px;white-space:nowrap}
+</style>
+<header>
+  <div><h1>✈ НавКалькулятор</h1><small>ветер · время · топливо · ВПП · снижение</small></div>
+  <span class="pill" id="preview-pill">превью вне Telegram</span>
+</header>
+
+<style>
+.tabs{display:flex;gap:4px;background:var(--card);border-radius:12px;padding:4px;margin-bottom:12px;border:1px solid var(--line)}
+.tabs button{flex:1;border:0;background:none;color:var(--hint);font:600 13px/1 inherit;font-family:inherit;padding:10px 2px;border-radius:9px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--accent-t)}
+</style>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="wind" aria-selected="true">Ветер</button>
+  <button role="tab" data-tab="time" aria-selected="false">Время</button>
+  <button role="tab" data-tab="rwy" aria-selected="false">ВПП</button>
+  <button role="tab" data-tab="desc" aria-selected="false">Снижение</button>
+</nav>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--hint);margin:0 0 10px;font-weight:600}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f span{font-size:12px;color:var(--hint)}
+.f span i{font-style:normal;opacity:.7;margin-left:3px}
+.f input{width:100%;font:600 18px/1 inherit;font-family:inherit;color:var(--text);background:var(--bg);border:1.5px solid transparent;border-radius:10px;padding:11px 10px;outline:none;min-width:0}
+.f input:focus{border-color:var(--accent)}
+.f.wide{grid-column:1/-1}
+.link{background:none;border:0;color:var(--accent);font:600 13px/1 inherit;font-family:inherit;padding:8px 0 0;cursor:pointer;text-align:left}
+</style>
+
+<section id="tab-wind">
+  <div class="card">
+    <h2>Исходные данные</h2>
+    <div class="grid">
+      <label class="f"><span>Путевой угол, ° <i>TC</i></span><input id="tc" type="number" inputmode="decimal" value="90"></label>
+      <label class="f"><span>Истинная скорость, уз <i>TAS</i></span><input id="tas" type="number" inputmode="decimal" value="110"></label>
+      <label class="f"><span>Ветер откуда, °</span><input id="wd" type="number" inputmode="decimal" value="340"></label>
+      <label class="f"><span>Скорость ветра, уз</span><input id="ws" type="number" inputmode="decimal" value="15"></label>
+      <label class="f wide"><span>Магнитное склонение, ° (восточное +, западное −)</span><input id="var" type="number" inputmode="decimal" value="0"></label>
+    </div>
+  </div>
+  <style>
+  .viz{display:flex;justify-content:center;padding:4px 0 0}
+  .viz svg{width:210px;height:210px;display:block}
+  .legend{display:flex;justify-content:center;gap:14px;font-size:11px;color:var(--hint);margin-top:6px;flex-wrap:wrap}
+  .legend b{display:inline-block;width:14px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:5px}
+  </style>
+  <div class="card">
+    <h2>Ветровой треугольник</h2>
+    <div class="viz">
+      <svg viewBox="0 0 200 200" aria-label="Схема: путевой угол, курс и ветер">
+        <circle cx="100" cy="100" r="86" fill="none" stroke="var(--line)" stroke-width="1.5"/>
+        <circle cx="100" cy="100" r="3" fill="var(--hint)"/>
+        <g font-size="11" fill="var(--hint)" text-anchor="middle" font-family="sans-serif">
+          <text x="100" y="11">N</text><text x="192" y="104">E</text><text x="100" y="197">S</text><text x="8" y="104">W</text>
+        </g>
+        <g id="g-tc"><line x1="100" y1="100" x2="100" y2="22" stroke="var(--hint)" stroke-width="2" stroke-dasharray="4 4"/></g>
+        <g id="g-th"><line x1="100" y1="100" x2="100" y2="26" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round"/><path d="M100 18 L94 32 L106 32 Z" fill="var(--accent)"/></g>
+        <g id="g-w"><line x1="100" y1="16" x2="100" y2="52" stroke="var(--warn)" stroke-width="3" stroke-linecap="round"/><path d="M100 60 L94 46 L106 46 Z" fill="var(--warn)"/></g>
+      </svg>
+    </div>
+    <div class="legend"><span><b style="border-color:var(--hint);border-top-style:dashed"></b>путевой угол</span><span><b style="border-color:var(--accent)"></b>курс</span><span><b style="border-color:var(--warn)"></b>ветер (откуда)</span></div>
+  </div>
+  <style>
+  .res{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .res .r{background:var(--bg);border-radius:12px;padding:10px 12px}
+  .res .r.big{grid-column:1/-1}
+  .res .k{font-size:12px;color:var(--hint)}
+  .res .v{font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:2px}
+  .res .v small{font-size:13px;font-weight:600;color:var(--hint);margin-left:4px}
+  .res .r.big .v{font-size:32px;color:var(--accent)}
+  .err{color:var(--warn);font-weight:600;font-size:14px;padding:6px 2px}
+  .note{font-size:12px;color:var(--hint);margin-top:8px}
+  </style>
+  <div class="card">
+    <h2>Результат</h2>
+    <div class="err" id="w-err" hidden></div>
+    <div class="res" id="w-res">
+      <div class="r big"><div class="k">Путевая скорость · GS</div><div class="v"><span id="o-gs">—</span><small>уз</small></div></div>
+      <div class="r"><div class="k">Угол сноса · WCA</div><div class="v" id="o-wca">—</div></div>
+      <div class="r"><div class="k">Истинный курс · TH</div><div class="v" id="o-th">—</div></div>
+      <div class="r"><div class="k">Магнитный курс · MH</div><div class="v" id="o-mh">—</div></div>
+      <div class="r"><div class="k">Встречный / боковой</div><div class="v" id="o-hc" style="font-size:18px;padding-top:6px">—</div></div>
+    </div>
+    <button class="link" id="to-time">Использовать GS на вкладках «Время» и «Снижение» →</button>
+  </div>
+</section>
+
+<section id="tab-time" hidden>
+  <div class="card">
+    <h2>Участок маршрута</h2>
+    <div class="grid">
+      <label class="f"><span>Расстояние, NM</span><input id="dist" type="number" inputmode="decimal" value="85"></label>
+      <label class="f"><span>Путевая скорость, уз</span><input id="gs2" type="number" inputmode="decimal" value="100"></label>
+      <label class="f"><span>Расход топлива, ед./ч</span><input id="ff" type="number" inputmode="decimal" value="38"></label>
+      <label class="f"><span>Резерв, мин</span><input id="res" type="number" inputmode="decimal" value="30"></label>
+      <label class="f wide"><span>Время вылета (необязательно)</span><input id="dep" type="time" value="10:20"></label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Результат</h2>
+    <div class="err" id="t-err" hidden></div>
+    <div class="res" id="t-res">
+      <div class="r big"><div class="k">Время в пути · ETE</div><div class="v" id="o-ete">—</div></div>
+      <div class="r"><div class="k">Прибытие · ETA</div><div class="v" id="o-eta">—</div></div>
+      <div class="r"><div class="k">Топливо на участок</div><div class="v" id="o-fuel">—</div></div>
+      <div class="r big"><div class="k">Всего с резервом</div><div class="v" id="o-fuelres" style="color:var(--text)">—</div></div>
+    </div>
+    <div class="note">Единицы топлива — те же, что в поле расхода (литры, кг или фунты).</div>
+  </div>
+</section>
+
+<section id="tab-rwy" hidden>
+  <div class="card">
+    <h2>Ветер на полосе</h2>
+    <div class="grid">
+      <label class="f wide"><span>Курс ВПП, ° (для ВПП 27 введите 270)</span><input id="rwy" type="number" inputmode="decimal" value="270"></label>
+      <label class="f"><span>Ветер откуда, °</span><input id="rwd" type="number" inputmode="decimal" value="320"></label>
+      <label class="f"><span>Скорость, уз</span><input id="rws" type="number" inputmode="decimal" value="18"></label>
+      <label class="f wide"><span>Допустимый боковой, уз (необязательно)</span><input id="rlim" type="number" inputmode="decimal" value="15"></label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Результат</h2>
+    <div class="err" id="r-err" hidden></div>
+    <div class="res" id="r-res">
+      <div class="r"><div class="k" id="k-head">Встречная</div><div class="v" id="o-head">—</div></div>
+      <div class="r"><div class="k" id="k-cross">Боковая</div><div class="v" id="o-cross">—</div></div>
+    </div>
+    <div class="note" id="r-note"></div>
+  </div>
+</section>
+
+<section id="tab-desc" hidden>
+  <div class="card">
+    <h2>Профиль снижения</h2>
+    <div class="grid">
+      <label class="f"><span>Текущая высота, ft</span><input id="alt1" type="number" inputmode="decimal" value="6500"></label>
+      <label class="f"><span>Целевая высота, ft</span><input id="alt2" type="number" inputmode="decimal" value="1500"></label>
+      <label class="f"><span>Угол снижения, °</span><input id="gam" type="number" inputmode="decimal" step="0.1" value="3"></label>
+      <label class="f"><span>Путевая скорость, уз</span><input id="gs3" type="number" inputmode="decimal" value="100"></label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Результат</h2>
+    <div class="err" id="d-err" hidden></div>
+    <div class="res" id="d-res">
+      <div class="r big"><div class="k">Начать снижение за</div><div class="v"><span id="o-tod">—</span><small>NM до точки</small></div></div>
+      <div class="r"><div class="k">Вертикальная скорость</div><div class="v" id="o-vs">—</div></div>
+      <div class="r"><div class="k">Время снижения</div><div class="v" id="o-dt">—</div></div>
+    </div>
+    <div class="note">Ориентир: при угле 3° — около 3 NM на каждые 1000 ft и ≈ GS × 5 фт/мин.</div>
+  </div>
+</section>
+
+<script id="core">
+const rad=d=>d*Math.PI/180, deg=r=>r*180/Math.PI;
+const norm=a=>((a%360)+360)%360;
+const Calc={
+  windTriangle(tc,tas,wd,ws,varE){
+    if(!(tas>0)) return {err:'Укажите истинную скорость больше нуля'};
+    if(!(ws>=0)) return {err:'Скорость ветра не может быть отрицательной'};
+    const rel=rad(wd-tc), s=ws/tas*Math.sin(rel);
+    if(Math.abs(s)>1) return {err:'Ветер слишком сильный: выдержать этот путевой угол невозможно'};
+    const wca=Math.asin(s), gs=tas*Math.cos(wca)-ws*Math.cos(rel);
+    if(gs<=0) return {err:'Путевая скорость получается нулевой или отрицательной'};
+    const th=norm(tc+deg(wca));
+    return {wca:deg(wca),th,mh:norm(th-(varE||0)),gs,head:ws*Math.cos(rel),cross:ws*Math.sin(rel)};
+  },
+  leg(dist,gs,ff,resMin){
+    if(!(dist>=0)||!(gs>0)) return {err:'Нужны расстояние и путевая скорость больше нуля'};
+    const ete=dist/gs*60, fuel=ff>0?ff*ete/60:NaN, res=ff>0&&resMin>0?ff*resMin/60:0;
+    return {ete,fuel,total:fuel+res};
+  },
+  runway(rwy,wd,ws){
+    if(!(ws>=0)) return {err:'Введите скорость ветра'};
+    const a=rad(wd-rwy);
+    return {head:ws*Math.cos(a),cross:ws*Math.sin(a)};
+  },
+  descent(alt1,alt2,gam,gs){
+    if(!(gam>0&&gam<20)||!(gs>0)) return {err:'Угол снижения 0–20° и путевая скорость больше нуля'};
+    const dh=alt1-alt2;
+    if(!(dh>0)) return {err:'Целевая высота должна быть ниже текущей'};
+    const nm=dh/Math.tan(rad(gam))/6076.12, min=nm/gs*60;
+    return {nm,min,vs:dh/min};
+  }
+};
+</script>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id), num=id=>{const v=$(id).value;return v===''?NaN:parseFloat(v)};
+const tg=window.Telegram&&window.Telegram.WebApp;
+const brg=a=>{let n=Math.round(norm(a));if(n===0)n=360;return String(n).padStart(3,'0')+'°'};
+const hm=m=>{const t=Math.round(m),h=Math.floor(t/60);return h+':'+String(t%60).padStart(2,'0')};
+const show=(pre,err)=>{$(pre+'-err').hidden=!err;$(pre+'-err').textContent=err||'';$(pre+'-res').hidden=!!err};
+let lastGS=NaN;
+
+function wind(){
+  const r=Calc.windTriangle(num('tc'),num('tas'),num('wd'),num('ws'),num('var')||0);
+  if(isNaN(num('tc'))||isNaN(num('wd'))||isNaN(num('ws'))) {show('w','Заполните все поля'); return}
+  show('w',r.err);
+  if(r.err){lastGS=NaN;return}
+  lastGS=r.gs;
+  $('o-gs').textContent=Math.round(r.gs);
+  const w=Math.abs(r.wca).toFixed(1)+'°';
+  $('o-wca').textContent=Math.abs(r.wca)<0.05?'0°':(r.wca<0?'← ':'→ ')+w;
+  $('o-th').textContent=brg(r.th); $('o-mh').textContent=brg(r.mh);
+  const h=Math.round(r.head), c=Math.round(Math.abs(r.cross));
+  $('o-hc').textContent=(h>=0?'встр. ':'попутн. ')+Math.abs(h)+' / бок. '+c+' уз';
+  document.getElementById('g-tc').setAttribute('transform','rotate('+num('tc')+' 100 100)');
+  document.getElementById('g-th').setAttribute('transform','rotate('+r.th+' 100 100)');
+  document.getElementById('g-w').setAttribute('transform','rotate('+num('wd')+' 100 100)');
+}
+function time(){
+  const r=Calc.leg(num('dist'),num('gs2'),num('ff'),num('res')||0);
+  show('t',r.err); if(r.err) return;
+  $('o-ete').textContent=hm(r.ete)+' ч';
+  const d=$('dep').value, m=/^(\d\d):(\d\d)$/.exec(d);
+  $('o-eta').textContent=m?(()=>{const t=(+m[1]*60+ +m[2]+Math.round(r.ete))%1440;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')})():'—';
+  $('o-fuel').textContent=isNaN(r.fuel)?'—':r.fuel.toFixed(1);
+  $('o-fuelres').textContent=isNaN(r.fuel)?'—':r.total.toFixed(1);
+}
+function rwy(){
+  const r=Calc.runway(num('rwy'),num('rwd'),num('rws'));
+  if(isNaN(num('rwy'))||isNaN(num('rwd'))){show('r','Заполните курс ВПП и направление ветра');return}
+  show('r',r.err); if(r.err) return;
+  const h=Math.round(r.head), c=Math.round(r.cross);
+  $('k-head').textContent=h>=0?'Встречная составляющая':'Попутная составляющая';
+  $('o-head').innerHTML=Math.abs(h)+'<small> уз</small>';
+  $('k-cross').textContent=c===0?'Боковая составляющая':(c>0?'Боковая · справа':'Боковая · слева');
+  $('o-cross').innerHTML=Math.abs(c)+'<small> уз</small>';
+  const lim=num('rlim'), n=$('r-note'); n.style.color='';
+  n.textContent=h<0?'Попутная составляющая — рассмотрите полосу с обратным курсом.':'';
+  if(lim>0&&Math.abs(r.cross)>lim){n.textContent='Боковая составляющая превышает заданный предел ('+lim+' уз).';n.style.color='var(--warn)'}
+}
+function desc(){
+  const r=Calc.descent(num('alt1'),num('alt2'),num('gam'),num('gs3'));
+  show('d',r.err); if(r.err) return;
+  $('o-tod').textContent=r.nm.toFixed(1);
+  $('o-vs').innerHTML=Math.round(r.vs/10)*10+'<small> фт/мин</small>';
+  const sec=Math.round(r.min*60);
+  $('o-dt').innerHTML=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+'<small> мин:с</small>';
+}
+const all=()=>{wind();time();rwy();desc()};
+document.querySelectorAll('input').forEach(i=>i.addEventListener('input',all));
+$('to-time').addEventListener('click',()=>{if(isNaN(lastGS))return;const g=String(Math.round(lastGS));$('gs2').value=g;$('gs3').value=g;all()});
+
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  ['wind','time','rwy','desc'].forEach(t=>$('tab-'+t).hidden=(t!==b.dataset.tab));
+  if(tg&&tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+}));
+
+if(tg&&tg.initData!==undefined){
+  tg.ready(); tg.expand();
+  if(tg.initData) $('preview-pill').hidden=true;
+  const p=tg.themeParams||{}, s=document.documentElement.style;
+  const map={'--bg':p.secondary_bg_color||p.bg_color,'--card':p.bg_color,'--text':p.text_color,'--hint':p.hint_color,'--accent':p.button_color,'--accent-t':p.button_text_color,'--line':p.section_separator_color};
+  Object.keys(map).forEach(k=>{if(map[k]) s.setProperty(k,map[k])});
+}
+all();
+})();
+</script>
+
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // Офлайн-кэш. При изменении файлов увеличьте номер версии.
-const CACHE = 'navcalc-v1';
+const CACHE = 'navcalc-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

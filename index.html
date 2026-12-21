@@ -34,11 +34,12 @@ header small{color:var(--hint);font-size:12px}
 <header>
   <div><h1>✈ НавКалькулятор</h1><small>ветер · время · топливо · ВПП · снижение</small></div>
   <span class="pill" id="preview-pill">превью вне Telegram</span>
+  <span class="pill" id="lic-pill" hidden style="color:var(--ok);border-color:var(--ok)">✓ полная версия</span>
 </header>
 
 <style>
 .tabs{display:flex;gap:4px;background:var(--card);border-radius:12px;padding:4px;margin-bottom:12px;border:1px solid var(--line)}
-.tabs button{flex:1;border:0;background:none;color:var(--hint);font:600 13px/1 inherit;font-family:inherit;padding:10px 2px;border-radius:9px;cursor:pointer}
+.tabs button{flex:1;white-space:nowrap;min-width:0;border:0;background:none;color:var(--hint);font:600 13px/1 inherit;font-family:inherit;padding:10px 2px;border-radius:9px;cursor:pointer}
 .tabs button[aria-selected=true]{background:var(--accent);color:var(--accent-t)}
 </style>
 <nav class="tabs" role="tablist">
@@ -143,7 +144,15 @@ header small{color:var(--hint);font-size:12px}
   </div>
 </section>
 
-<section id="tab-rwy" hidden>
+<section id="tab-rwy" class="locked" hidden>
+  <div class="card lock">
+    <h2>🔒 Полная версия</h2>
+    <p>Боковой и встречный ветер на полосе. Вкладка открывается кодом активации после покупки: один раз, без подписки. После активации всё работает без интернета.</p>
+    <a class="buy" data-buy href="#" target="_blank" rel="noopener" hidden>Купить в Telegram за <span data-price>1</span> ⭐</a>
+    <div class="grid" style="margin-top:12px"><label class="f wide"><span>Код активации</span><input class="licin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте код из бота"></label></div>
+    <button class="link" data-activate>Активировать</button>
+    <div class="note lic-msg"></div>
+  </div>
   <div class="card">
     <h2>Ветер на полосе</h2>
     <div class="grid">
@@ -164,7 +173,15 @@ header small{color:var(--hint);font-size:12px}
   </div>
 </section>
 
-<section id="tab-desc" hidden>
+<section id="tab-desc" class="locked" hidden>
+  <div class="card lock">
+    <h2>🔒 Полная версия</h2>
+    <p>Точка начала снижения и вертикальная скорость. Вкладка открывается кодом активации после покупки: один раз, без подписки. После активации всё работает без интернета.</p>
+    <a class="buy" data-buy href="#" target="_blank" rel="noopener" hidden>Купить в Telegram за <span data-price>1</span> ⭐</a>
+    <div class="grid" style="margin-top:12px"><label class="f wide"><span>Код активации</span><input class="licin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте код из бота"></label></div>
+    <button class="link" data-activate>Активировать</button>
+    <div class="note lic-msg"></div>
+  </div>
   <div class="card">
     <h2>Профиль снижения</h2>
     <div class="grid">
@@ -186,6 +203,14 @@ header small{color:var(--hint);font-size:12px}
   </div>
 </section>
 
+<style>
+section.locked>.card:not(.lock){display:none}
+section:not(.locked)>.lock{display:none}
+.lock p{margin:0 0 12px;font-size:14px;color:var(--hint)}
+.buy{display:block;text-align:center;background:var(--accent);color:var(--accent-t);font-weight:700;border-radius:12px;padding:13px;text-decoration:none}
+.tabs button.locked::after{content:"🔒";font-size:9px;margin-left:2px}
+.lic-msg.ok{color:var(--ok)}.lic-msg.bad{color:var(--warn)}
+</style>
 <script id="core">
 const rad=d=>d*Math.PI/180, deg=r=>r*180/Math.PI;
 const norm=a=>((a%360)+360)%360;
@@ -296,6 +321,64 @@ all();
 })();
 </script>
 
+<script id="lic-core">
+function b64d(x){x=x.replace(/-/g,'+').replace(/_/g,'/');x+='='.repeat((4-x.length%4)%4);return Uint8Array.from(atob(x),c=>c.charCodeAt(0))}
+async function verifyToken(tok,pub){
+  try{
+    const [v,p,s]=String(tok).trim().split('.');
+    if(v!=='NAV1'||!p||!s||!pub) return null;
+    const key=await crypto.subtle.importKey('jwk',pub,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    const ok=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,b64d(s),new TextEncoder().encode('NAV1.'+p));
+    if(!ok) return null;
+    const d=JSON.parse(new TextDecoder().decode(b64d(p)));
+    if(d.exp&&Date.now()/1000>d.exp) return null;
+    return d;
+  }catch(e){return null}
+}
+</script>
+<script>
+/*CFG_START*/const CFG={"pub": {"kty": "EC", "crv": "P-256", "x": "ZCkM3AcZfIL0Cz8FIO2fX3r-5bQitZC8xpll-Ax9m6s", "y": "2O6oi5iFBHdM8Co5Xo_HL8z5fDo3H6T3ls60RAXYssU"}, "bot": "calk_test11_bot", "price": 1};/*CFG_END*/
+(function(){
+  const tg=window.Telegram&&window.Telegram.WebApp, KEY='navcalc.license';
+  const $$=s=>Array.from(document.querySelectorAll(s));
+  let licensed=false;
+  const read=()=>{try{return localStorage.getItem(KEY)}catch(e){return null}};
+  const write=t=>{try{localStorage.setItem(KEY,t);return true}catch(e){return false}};
+  const say=(t,cls)=>$$('.lic-msg').forEach(e=>{e.textContent=t||'';e.className='note lic-msg '+(cls||'')});
+  function paint(){
+    ['tab-rwy','tab-desc'].forEach(id=>document.getElementById(id).classList.toggle('locked',!licensed));
+    $$('.tabs button[data-tab=rwy],.tabs button[data-tab=desc]').forEach(b=>b.classList.toggle('locked',!licensed));
+    document.getElementById('lic-pill').hidden=!licensed;
+  }
+  async function activate(tok){
+    if(!CFG.pub){say('Ключи не настроены: выполните python setup.py и загрузите app/index.html','bad');return}
+    if(!(window.crypto&&crypto.subtle)){say('Проверка кода недоступна в этом браузере','bad');return}
+    const d=await verifyToken(tok,CFG.pub);
+    if(!d){say('Код не подходит. Скопируйте его из бота целиком.','bad');return}
+    licensed=true;paint();
+    say(write(tok.trim())?'Активировано ✓':'Активировано до закрытия страницы (браузер не даёт сохранить код)','ok');
+  }
+  $$('[data-activate]').forEach(b=>b.addEventListener('click',()=>{
+    const inp=b.parentElement.querySelector('.licin');activate(inp.value);
+  }));
+  const url=CFG.bot?'https://t.me/'+CFG.bot+'?start=buy':'';
+  $$('[data-buy]').forEach(a=>{
+    if(!url) return; a.hidden=false; a.href=url;
+    a.querySelector('[data-price]').textContent=CFG.price;
+    a.addEventListener('click',e=>{if(tg&&tg.openTelegramLink){e.preventDefault();tg.openTelegramLink(url)}});
+  });
+  (async function init(){
+    const saved=read();
+    if(saved&&CFG.pub&&window.crypto&&crypto.subtle){licensed=!!(await verifyToken(saved,CFG.pub))}
+    paint();
+    const m=/^#key=(.+)$/.exec(location.hash);
+    if(m){
+      try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+      await activate(decodeURIComponent(m[1]));
+    }
+  })();
+})();
+</script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 <script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script>
 </body>
